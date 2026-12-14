@@ -1,4 +1,5 @@
 # FastAPI는 파이썬에서 API 서버를 빠르게 만들어 주는 프레임워크이다.
+import csv
 import os.path
 
 from fastapi import FastAPI, HTTPException
@@ -36,7 +37,18 @@ def image(name: str):
 # GET /tables/attendance_reward 요청에 출석 보상표 csv 파일을 돌려준다.
 @app.get("/tables/attendance_reward")
 def attendance_reward():
-    return FileResponse("tables/AttendanceRewardTable.csv")
+    """ return FileResponse("tables/AttendanceRewardTable.csv") """
+    rewards = []
+    with open("tables/AttendanceRewardTable.csv", encoding = "utf-8-sig") as file:
+        # 파일의 각 줄이 통째로 따옴표에 싸여 있어, 한 겹 벗긴 뒤 칸으로 나눈다
+        lines = [row[0] for row in csv.reader(file) if row]
+        for row in csv.DictReader(lines, skipinitialspace = True):
+            rewards.append({
+                "day" : int(row["day"]),
+                "type" : row["type"],
+                "amount" : int(row["amount"]),
+            })
+    return {"rewards" : rewards}
 
 # GET /add? number1 = 1 & number2 = 2 요청에 두 수를 더해 돌려준다.
 @app.get("/add")
