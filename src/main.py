@@ -4,6 +4,7 @@ import os.path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 
 # 서버 하나를 대표하는 앱 객체
 app = FastAPI()
@@ -72,3 +73,31 @@ def div(number1: int, number2: int):
     if number2 == 0:
         raise HTTPException(status_code=400, detail="0으로 나눌 수 없습니다.")
     return {"result": number1 / number2}
+
+
+# 가입과 로그인 요청이 같이 쓰는 본문의 모양
+class AccountRequest(BaseModel):
+    email: str
+    password: str
+
+# 가입한 계정을 담는 곳. 이메일이 키이고 비밀번호가 값이다.
+accounts = {}
+
+# GET /auth/register?email=...&password=... 요청이 오면 계정을 저장한다.
+# (최신) POST /auth/register 요청이 오면 본문의 계정을 저장한다.
+@app.post("/auth/register")
+def register(body: AccountRequest):
+    # 이미 있는 이메일이면 400과 이유를 돌려준다.
+    if body.email in accounts:
+        raise HTTPException(status_code=400, detail="이미 가입한 이메일입니다.")
+
+    accounts[body.email] = body.password
+    return {"result": True}
+
+@app.post("/auth/login")
+def login(body: AccountRequest):
+    # 없는 이메일이든 틀린 비밀번호든 같은 401로 돌려준다.
+    if accounts.get(body.email) != body.password:
+        raise HTTPException(status_code=401, detail="이메일 또는 비밀번호가 올바르지 않습니다.")
+
+    return {"email": body.email}
