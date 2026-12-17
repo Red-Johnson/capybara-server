@@ -11,3 +11,12 @@ def make_supabase_client():
         # 로그인 정보를 클라이언트에 남기지 않는다
         options=ClientOptions(persist_session=False, auto_refresh_token=False),
     )
+
+
+# RLS를 건너뛰고 모든 행을 읽고 쓰는 서버 전용 클라이언트를 만든다
+def make_admin_client():
+    return create_client(
+        settings.supabase_url,
+        settings.supabase_secret_key,
+        options=ClientOptions(persist_session=False, auto_refresh_token=False),
+    )

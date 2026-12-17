@@ -1,6 +1,7 @@
 # FastAPI는 파이썬에서 API 서버를 빠르게 만들어 주는 프레임워크이다.
 import csv
 import os.path
+from datetime import datetime, timezone
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.security import HTTPBearer
@@ -8,7 +9,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from supabase_auth.errors import AuthApiError, AuthInvalidJwtError
 
-from src.core.supabase import make_supabase_client
+from src.core.supabase import make_admin_client, make_supabase_client
 
 
 # ---------------------------------------------------------------------------
@@ -38,7 +39,7 @@ class AccountRequest(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# 메모리 저장소 (서버를 끄면 사라진다)
+# 인증
 # ---------------------------------------------------------------------------
 
 # 요청 헤더에서 [Authorization: Bearer 토큰]을 읽는다.
@@ -62,9 +63,6 @@ def get_current_user(credentials = Depends(bearer_scheme)):
         raise HTTPException(status_code=401, detail="로그인이 필요합니다.")
 
     return {"user_id": result.user.id, "email": result.user.email}
-
-# 저장한 플레이어 데이터를 담는 곳
-players = {}
 
 
 # ---------------------------------------------------------------------------
@@ -199,11 +197,36 @@ def login(body: AccountRequest):
 # GET /player 요청에 저장해 둔 플레이어 데이터를 돌려준다.
 @app.get("/player")
 def get_player(user=Depends(get_current_user)):
-    return players.get(user["email"], {})
+    client = make_admin_client()
+
+    # 토큰으로 확인한 계정의 행만 고른다.
+    result = (
+        client.table("player_data")
+        .select("data")
+        .eq("user_id", user["user_id"])
+        .execute()
+    )
+
+    # 아직 저장한 적이 없으면 빈 객체를 돌려준다.
+    if not result.data:
+        return {}
+
+    return result.data[0]["data"]
 
 
 # POST /player 요청이 오면 기존 데이터를 지우고 본문의 데이터로 바꿔 저장한다.
 @app.post("/player")
 def save_player(player_data: dict, user=Depends(get_current_user)):
-    players[user["email"]] = player_data
+    client = make_admin_client()
+
+    # 같은 계정의 행이 있으면 수정하고 없으면 추가한다.
+    client.table("player_data").upsert(
+        {
+            "user_id": user["user_id"],
+            "data": player_data,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        },
+        on_conflict="user_id",
+    ).execute()
+
     return player_data

@@ -6,6 +6,7 @@ class Settings(BaseSettings):
 
     supabase_url: str
     supabase_publishable_key: str
+    supabase_secret_key: str
 
 # 서버가 켜질 때 한 번 읽는다.
 settings = Settings()
