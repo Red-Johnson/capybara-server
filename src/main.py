@@ -2,9 +2,13 @@
 import csv
 import os.path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.security import HTTPBearer
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
+from supabase_auth.errors import AuthApiError, AuthInvalidJwtError
+
+from src.core.supabase import make_supabase_client
 
 
 # ---------------------------------------------------------------------------
@@ -37,11 +41,30 @@ class AccountRequest(BaseModel):
 # 메모리 저장소 (서버를 끄면 사라진다)
 # ---------------------------------------------------------------------------
 
-# 가입한 계정을 담는 곳. 이메일이 키이고 비밀번호가 값이다.
-accounts = {}
+# 요청 헤더에서 [Authorization: Bearer 토큰]을 읽는다.
+bearer_scheme = HTTPBearer(auto_error = False)
+
+# 토큰을 Supabase Auth에 보내 누가 보낸 요청인지 알아낸다.
+def get_current_user(credentials = Depends(bearer_scheme)):
+    # credentials: 헤더에서 읽은 인증 정보. 토큰을 안 보냈으면 None이다.
+    # credentials.credentials: 그 안에 든 토큰 글자
+
+    # 토큰을 안 보냈으면 401로 돌려준다.
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="로그인이 필요합니다.")
+
+    client = make_supabase_client()
+
+    try:
+        result = client.auth.get_user(credentials.credentials)
+    except (AuthApiError, AuthInvalidJwtError):
+        # 틀렸거나 만료된 토큰이다.
+        raise HTTPException(status_code=401, detail="로그인이 필요합니다.")
+
+    return {"user_id": result.user.id, "email": result.user.email}
 
 # 저장한 플레이어 데이터를 담는 곳
-player = {}
+players = {}
 
 
 # ---------------------------------------------------------------------------
@@ -137,25 +160,36 @@ def div(number1: int, number2: int):
 # 계정
 # ---------------------------------------------------------------------------
 
-# POST /auth/register 요청이 오면 본문의 계정을 저장한다.
+# POST /auth/register 요청이 오면 Supabase Auth에 가입시킨다.
 @app.post("/auth/register")
 def register(body: AccountRequest):
-    # 이미 있는 이메일이면 400과 이유를 돌려준다.
-    if body.email in accounts:
-        raise HTTPException(status_code=400, detail="이미 가입한 이메일입니다.")
+    client = make_supabase_client()
 
-    accounts[body.email] = body.password
+    try:
+        client.auth.sign_up({"email": body.email, "password": body.password})
+    except AuthApiError as error:
+        # 이미 있는 이메일이면 400과 이유를 돌려준다.
+        if error.code == "user_already_exists":
+            raise HTTPException(status_code=400, detail="이미 가입한 이메일입니다.")
+        raise
+
     return {"result": True}
 
 
-# POST /auth/login 요청에 본문의 계정이 맞으면 이메일을 돌려준다.
+# POST /auth/login 요청이 오면 Supabase Auth에 로그인하고 이메일과 토큰을 돌려준다.
 @app.post("/auth/login")
 def login(body: AccountRequest):
-    # 없는 이메일이든 틀린 비밀번호든 같은 401로 돌려준다.
-    if accounts.get(body.email) != body.password:
-        raise HTTPException(status_code=401, detail="이메일 또는 비밀번호가 올바르지 않습니다.")
+    client = make_supabase_client()
 
-    return {"email": body.email}
+    try:
+        result = client.auth.sign_in_with_password({"email": body.email, "password": body.password})
+    except AuthApiError as error:
+        # 없는 이메일이든 틀린 비밀번호든 같은 401로 돌려준다.
+        if error.code == "invalid_credentials":
+            raise HTTPException(status_code=401, detail="이메일 또는 비밀번호가 올바르지 않습니다.")
+        raise
+
+    return {"email": result.user.email, "access_token": result.session.access_token}
 
 
 # ---------------------------------------------------------------------------
@@ -164,13 +198,12 @@ def login(body: AccountRequest):
 
 # GET /player 요청에 저장해 둔 플레이어 데이터를 돌려준다.
 @app.get("/player")
-def get_player():
-    return player
+def get_player(user=Depends(get_current_user)):
+    return players.get(user["email"], {})
 
 
 # POST /player 요청이 오면 기존 데이터를 지우고 본문의 데이터로 바꿔 저장한다.
 @app.post("/player")
-def save_player(player_data: dict):
-    player.clear()
-    player.update(player_data)
-    return player
+def save_player(player_data: dict, user=Depends(get_current_user)):
+    players[user["email"]] = player_data
+    return player_data
