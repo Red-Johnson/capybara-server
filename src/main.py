@@ -119,6 +119,18 @@ def attendance_reward():
     return {"rewards": result.data}
 
 
+# GET /tables/upgrade_specs 요청에 업그레이드 스펙표를 JSON으로 돌려준다.
+@app.get("/tables/upgrade_specs")
+def upgrade_specs():
+    client = make_supabase_client()
+    result = (
+        client.table("upgrade_specs")
+        .select("type,name,description_format,cost_currency,base_cost,cost_growth_rate,effect_per_level,max_level")
+        .execute()
+    )
+    return {"specs": result.data}
+
+
 # ---------------------------------------------------------------------------
 # 계산기
 # ---------------------------------------------------------------------------
